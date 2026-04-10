@@ -1,33 +1,42 @@
 const mongoose = require('mongoose');
 
-const bookedSlotSchema = new mongoose.Schema({
-  date: { type: Date, required: true },
-  time: { type: String, required: true },
-  patientId: { type: String, required: true },
-  appointmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Appointment' },
-}, { _id: false });
+const AvailabilitySlotSchema = new mongoose.Schema({
+  day:       { type: String, enum: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], required: true },
+  startTime: { type: String, required: true }, // '9AM'
+  endTime:   { type: String, required: true }, // '1PM'
+});
 
-const doctorSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: [true, 'Doctor name is required'], trim: true, minlength: 3 },
-    initials: { type: String, required: true, maxlength: 3, uppercase: true },
-    specialization: { type: String, required: [true, 'Specialization is required'], trim: true },
-    rating: { type: Number, default: 5.0, min: 0, max: 5 },
-    available: { type: Boolean, default: true },
-    totalPatients: { type: Number, default: 0 },
-    availableSlots: { type: [String], default: [] },
-    bookedSlots: { type: [bookedSlotSchema], default: [] },
-    phone: { type: String, default: '' },
-    email: { type: String, default: '', lowercase: true },
-    experience: { type: Number, default: 0 },
-    profileImage: { type: String, default: '' },
-    isActive: { type: Boolean, default: true },
-  },
-  { timestamps: true }
-);
+const LeaveSchema = new mongoose.Schema({
+  from:   { type: Date, required: true },
+  to:     { type: Date, required: true },
+  reason: { type: String },
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+}, { timestamps: true });
 
-doctorSchema.index({ specialization: 1 });
-doctorSchema.index({ available: 1 });
-doctorSchema.index({ isActive: 1 });
+const DoctorSchema = new mongoose.Schema({
+  userId:          { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+  doctorId:        { type: String, unique: true }, // DR-XXXX
+  name:            { type: String, required: true },
+  initials:        { type: String, maxlength: 4 },
+  email:           { type: String },
+  phone:           { type: String },
+  specialization:  { type: String, required: true },
+  subSpecialization: { type: String },
+  qualification:   [String], // MBBS, MD, etc.
+  experience:      { type: Number, default: 1 }, // years
+  consultationFee: { type: Number, default: 500 }, // INR
+  hospitalId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Hospital', required: true },
+  departmentName:  { type: String, required: true },
+  state:           { type: String },
+  rating:          { type: Number, default: 4.5, min: 0, max: 5 },
+  totalPatients:   { type: Number, default: 0 },
+  available:       { type: Boolean, default: true },
+  availableSlots:  [String], // legacy: ['9:00 AM', '11:00 AM']
+  availability:    [AvailabilitySlotSchema], // new detailed
+  leaves:          [LeaveSchema],
+  profileImage:    { type: String },
+  bio:             { type: String },
+  isActive:        { type: Boolean, default: true },
+}, { timestamps: true });
 
-module.exports = mongoose.model('Doctor', doctorSchema);
+module.exports = mongoose.model('Doctor', DoctorSchema);

@@ -1,116 +1,84 @@
-const WebSocket = require('ws');
+const { WebSocketServer } = require('ws');
 
 let wss = null;
-// Map: clientId -> { ws, patientId, role, isAlive }
-const clients = new Map();
-let clientIdCounter = 0;
+const clients = new Map(); // clientId -> { ws, patientId, role, userId }
 
 const initWebSocket = (server) => {
-  wss = new WebSocket.Server({ server });
+  wss = new WebSocketServer({ server });
+  console.log('[WS] WebSocket server initialized');
 
-  // Heartbeat interval — ping every 30s, remove dead connections
-  const heartbeat = setInterval(() => {
-    clients.forEach((clientData, clientId) => {
-      const { ws } = clientData;
-      if (!clientData.isAlive) {
-        ws.terminate();
-        clients.delete(clientId);
-        return;
-      }
-      clientData.isAlive = false;
-      ws.ping();
-    });
-  }, 30000);
+  wss.on('connection', (ws) => {
+    const clientId = Date.now() + Math.random().toString(36).slice(2);
+    clients.set(clientId, { ws, patientId: null, role: null, userId: null });
 
-  wss.on('close', () => clearInterval(heartbeat));
-
-  wss.on('connection', (ws, req) => {
-    const clientId = ++clientIdCounter;
-    clients.set(clientId, { ws, patientId: null, role: null, isAlive: true });
-
-    // Send connected confirmation
-    safeSend(ws, { type: 'CONNECTED', data: { message: 'Connected to MediCore HMS', timestamp: new Date().toISOString() } });
-
-    ws.on('pong', () => {
-      const c = clients.get(clientId);
-      if (c) c.isAlive = true;
-    });
+    ws.send(JSON.stringify({
+      type: 'CONNECTED',
+      data: { message: 'Connected to SwastyaSeva HMS', timestamp: new Date().toISOString() }
+    }));
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString());
-        handleClientMessage(clientId, ws, msg);
-      } catch (_) { /* ignore malformed */ }
+        if (msg.type === 'SUBSCRIBE') {
+          clients.set(clientId, {
+            ws,
+            patientId: msg.patientId || null,
+            role: msg.role || 'patient',
+            userId: msg.userId || null,
+          });
+        } else if (msg.type === 'PING') {
+          ws.send(JSON.stringify({ type: 'PONG', data: { timestamp: new Date().toISOString() } }));
+        }
+      } catch { /* ignore malformed */ }
     });
 
-    ws.on('close', () => {
-      clients.delete(clientId);
-    });
-
-    ws.on('error', (err) => {
-      console.error(`[WS] Client ${clientId} error:`, err.message);
-      clients.delete(clientId);
-    });
-
-    console.log(`[WS] Client ${clientId} connected — total: ${clients.size}`);
+    ws.on('close', () => clients.delete(clientId));
+    ws.on('error', () => clients.delete(clientId));
   });
 
-  console.log('[WS] WebSocket server initialized');
-  return wss;
+  // Heartbeat every 30s
+  setInterval(() => {
+    for (const [id, client] of clients.entries()) {
+      if (client.ws.readyState !== 1) { clients.delete(id); continue; }
+      try { client.ws.ping(); } catch { clients.delete(id); }
+    }
+  }, 30000);
 };
 
-const handleClientMessage = (clientId, ws, msg) => {
-  const clientData = clients.get(clientId);
-  if (!clientData) return;
-
-  switch (msg.type) {
-    case 'SUBSCRIBE':
-      clientData.patientId = msg.patientId || null;
-      clientData.role = msg.role || 'patient';
-      safeSend(ws, { type: 'SUBSCRIBED', data: { patientId: msg.patientId, role: msg.role } });
-      break;
-    case 'PING':
-      safeSend(ws, { type: 'PONG', data: { timestamp: new Date().toISOString() } });
-      break;
-    default:
-      break;
-  }
-};
-
-const safeSend = (ws, payload) => {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload));
-  }
-};
-
-// Broadcast to ALL connected clients
 const broadcast = (type, data) => {
-  const payload = JSON.stringify({ type, data });
-  clients.forEach(({ ws }) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(payload);
-  });
+  const msg = JSON.stringify({ type, data });
+  for (const [, client] of clients.entries()) {
+    if (client.ws.readyState === 1) {
+      try { client.ws.send(msg); } catch { /* ignore */ }
+    }
+  }
 };
 
-// Broadcast only to a specific patient
 const broadcastToPatient = (patientId, type, data) => {
-  const payload = JSON.stringify({ type, data });
-  clients.forEach((clientData) => {
-    if (clientData.patientId === patientId && clientData.ws.readyState === WebSocket.OPEN) {
-      clientData.ws.send(payload);
+  const msg = JSON.stringify({ type, data });
+  for (const [, client] of clients.entries()) {
+    if (client.patientId === patientId && client.ws.readyState === 1) {
+      try { client.ws.send(msg); } catch { /* ignore */ }
     }
-  });
+  }
 };
 
-// Broadcast only to admin clients
 const broadcastToAdmins = (type, data) => {
-  const payload = JSON.stringify({ type, data });
-  clients.forEach((clientData) => {
-    if (clientData.role === 'admin' && clientData.ws.readyState === WebSocket.OPEN) {
-      clientData.ws.send(payload);
+  const msg = JSON.stringify({ type, data });
+  for (const [, client] of clients.entries()) {
+    if ((client.role === 'admin' || client.role === 'hospital_admin') && client.ws.readyState === 1) {
+      try { client.ws.send(msg); } catch { /* ignore */ }
     }
-  });
+  }
 };
 
-const getConnectedCount = () => clients.size;
+const broadcastToRole = (role, type, data) => {
+  const msg = JSON.stringify({ type, data });
+  for (const [, client] of clients.entries()) {
+    if (client.role === role && client.ws.readyState === 1) {
+      try { client.ws.send(msg); } catch { /* ignore */ }
+    }
+  }
+};
 
-module.exports = { initWebSocket, broadcast, broadcastToPatient, broadcastToAdmins, getConnectedCount };
+module.exports = { initWebSocket, broadcast, broadcastToPatient, broadcastToAdmins, broadcastToRole };

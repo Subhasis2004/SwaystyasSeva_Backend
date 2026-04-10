@@ -1,25 +1,19 @@
 const mongoose = require('mongoose');
 
-const medicalHistorySchema = new mongoose.Schema(
-  {
-    patientId: { type: String, required: true },
-    patientRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Patient' },
-    date: { type: Date, required: [true, 'Visit date is required'] },
-    diagnosis: { type: String, required: [true, 'Diagnosis is required'], trim: true },
-    doctorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Doctor', default: null },
-    doctorName: { type: String, default: '' },
-    prescription: { type: String, default: '' },
-    notes: { type: String, default: '' },
-    followUpDate: { type: Date, default: null },
-    severity: {
-      type: String,
-      enum: ['mild', 'moderate', 'severe'],
-      default: 'mild',
-    },
-  },
-  { timestamps: true }
-);
+const MedicalHistorySchema = new mongoose.Schema({
+  patientId:    { type: String, required: true, index: true },
+  patientUserId:{ type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  date:         { type: Date, required: true, default: Date.now },
+  diagnosis:    { type: String, required: true },
+  doctorId:     { type: mongoose.Schema.Types.ObjectId, ref: 'Doctor' },
+  doctorName:   { type: String },
+  hospitalId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Hospital' },
+  hospitalName: { type: String },
+  prescription: { type: String },
+  notes:        { type: String },
+  followUpDate: { type: Date },
+  severity:     { type: String, enum: ['mild','moderate','severe'], default: 'mild' },
+  appointmentId:{ type: mongoose.Schema.Types.ObjectId, ref: 'Appointment' },
+}, { timestamps: true });
 
-medicalHistorySchema.index({ patientId: 1, date: -1 });
-
-module.exports = mongoose.model('MedicalHistory', medicalHistorySchema);
+module.exports = mongoose.model('MedicalHistory', MedicalHistorySchema);

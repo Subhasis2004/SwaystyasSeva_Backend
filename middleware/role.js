@@ -1,34 +1,22 @@
-const requireAdmin = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({ success: false, error: 'Not authenticated.' });
-  }
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, error: 'Access denied. Admin only.' });
+const requireRole = (...roles) => (req, res, next) => {
+  if (!req.user) return res.status(401).json({ success: false, error: 'Not authenticated.' });
+  if (!roles.includes(req.user.role)) {
+    return res.status(403).json({ success: false, error: `Access denied. Required role: ${roles.join(' or ')}.` });
   }
   next();
 };
 
-const requirePatient = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({ success: false, error: 'Not authenticated.' });
-  }
-  if (req.user.role !== 'patient') {
-    return res.status(403).json({ success: false, error: 'Access denied. Patient only.' });
-  }
+const requireAdmin = requireRole('admin');
+const requireHospitalAdmin = requireRole('admin', 'hospital_admin');
+const requireDoctor = requireRole('admin', 'hospital_admin', 'doctor');
+const requirePatient = requireRole('patient');
+
+const requireOwnerOrAdmin = (paramName = 'patientId') => (req, res, next) => {
+  if (!req.user) return res.status(401).json({ success: false, error: 'Not authenticated.' });
+  const isAdmin = ['admin', 'hospital_admin', 'doctor'].includes(req.user.role);
+  const isOwner = req.user.patientId === req.params[paramName];
+  if (!isAdmin && !isOwner) return res.status(403).json({ success: false, error: 'Access denied.' });
   next();
 };
 
-// Admin can access any patient, patient can only access their own
-const requireOwnerOrAdmin = (paramName = 'patientId') => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ success: false, error: 'Not authenticated.' });
-    }
-    if (req.user.role === 'admin') return next();
-    const paramValue = req.params[paramName];
-    if (req.user.patientId && req.user.patientId === paramValue) return next();
-    return res.status(403).json({ success: false, error: 'Access denied. You can only access your own data.' });
-  };
-};
-
-module.exports = { requireAdmin, requirePatient, requireOwnerOrAdmin };
+module.exports = { requireRole, requireAdmin, requireHospitalAdmin, requireDoctor, requirePatient, requireOwnerOrAdmin };

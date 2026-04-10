@@ -1,12 +1,12 @@
-const router = require('express').Router();
-const protect = require('../middleware/auth');
-const { requireAdmin, requireOwnerOrAdmin } = require('../middleware/role');
-const analyticsController = require('../controllers/analyticsController');
+const express = require('express');
+const r = express.Router();
+const c = require('../controllers/analyticsController');
+const { protect } = require('../middleware/auth');
+const { requireHospitalAdmin } = require('../middleware/role');
 
-router.get('/overview', protect, requireAdmin, analyticsController.getOverview);
-router.get('/weekly', protect, requireAdmin, analyticsController.getWeeklyStats);
-router.get('/doctor-load', protect, requireAdmin, analyticsController.getDoctorLoad);
-router.get('/kpis', protect, requireAdmin, analyticsController.getKPIs);
-router.get('/vitals-trends/:patientId', protect, requireOwnerOrAdmin('patientId'), analyticsController.getVitalsTrends);
-
-module.exports = router;
+r.get('/overview', protect, requireHospitalAdmin, c.getOverview);
+r.get('/weekly', protect, requireHospitalAdmin, c.getWeekly);
+r.get('/doctor-load', protect, requireHospitalAdmin, c.getDoctorLoad);
+r.get('/kpis', protect, requireHospitalAdmin, c.getKPIs);
+r.get('/admit-discharge', protect, requireHospitalAdmin, c.getAdmitDischargeChart);
+module.exports = r;

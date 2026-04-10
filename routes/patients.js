@@ -1,12 +1,9 @@
-const router = require('express').Router();
-const protect = require('../middleware/auth');
-const { requireAdmin, requireOwnerOrAdmin } = require('../middleware/role');
-const patientController = require('../controllers/patientController');
+const express = require('express');
+const r = express.Router();
+const c = require('../controllers/patientController');
+const { protect } = require('../middleware/auth');
 
-router.get('/', protect, requireAdmin, patientController.getPatients);
-router.get('/me', protect, patientController.getMyProfile);
-router.get('/:patientId', protect, requireOwnerOrAdmin('patientId'), patientController.getPatient);
-router.get('/:patientId/summary', protect, requireOwnerOrAdmin('patientId'), patientController.getPatientSummary);
-router.patch('/:patientId', protect, requireOwnerOrAdmin('patientId'), patientController.updatePatient);
-
-module.exports = router;
+r.get('/', protect, c.getAll);
+r.get('/:patientId', protect, c.getById);
+r.patch('/:patientId', protect, c.update);
+module.exports = r;

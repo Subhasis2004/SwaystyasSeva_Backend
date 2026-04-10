@@ -1,22 +1,17 @@
-const router = require('express').Router();
-const { body } = require('express-validator');
-const protect = require('../middleware/auth');
-const { requireAdmin } = require('../middleware/role');
-const doctorController = require('../controllers/doctorController');
+const express = require('express');
+const r = express.Router();
+const c = require('../controllers/doctorController');
+const { protect } = require('../middleware/auth');
+const { requireHospitalAdmin, requireDoctor } = require('../middleware/role');
 
-router.get('/', protect, doctorController.getDoctors);
-router.get('/:id', protect, doctorController.getDoctor);
-router.get('/:id/schedule', protect, doctorController.getDoctorSchedule);
-
-router.post('/', protect, requireAdmin, [
-  body('name').trim().isLength({ min: 3 }).withMessage('Name must be at least 3 characters.'),
-  body('specialization').notEmpty().withMessage('Specialization is required.'),
-  body('initials').notEmpty().withMessage('Initials are required.'),
-  body('rating').optional().isFloat({ min: 0, max: 5 }).withMessage('Rating must be between 0 and 5.'),
-], doctorController.createDoctor);
-
-router.patch('/:id', protect, requireAdmin, doctorController.updateDoctor);
-router.patch('/:id/availability', protect, requireAdmin, doctorController.updateAvailability);
-router.delete('/:id', protect, requireAdmin, doctorController.deleteDoctor);
-
-module.exports = router;
+r.get('/', protect, c.getAll);
+r.get('/me', protect, requireDoctor, c.getMyProfile);
+r.get('/me/stats', protect, requireDoctor, c.getDoctorStats);
+r.get('/me/patients', protect, requireDoctor, c.getPatients);
+r.post('/me/leave', protect, requireDoctor, c.applyLeave);
+r.get('/:id', protect, c.getById);
+r.post('/', protect, requireHospitalAdmin, c.create);
+r.patch('/:id', protect, requireHospitalAdmin, c.update);
+r.delete('/:id', protect, requireHospitalAdmin, c.remove);
+r.patch('/:id/availability', protect, requireHospitalAdmin, c.setAvailability);
+module.exports = r;

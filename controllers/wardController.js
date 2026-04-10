@@ -1,69 +1,53 @@
-const { validationResult } = require('express-validator');
 const Ward = require('../models/Ward');
 const { broadcast } = require('../config/websocket');
 
-exports.getWards = async (req, res, next) => {
+exports.getAll = async (req, res, next) => {
   try {
-    const wards = await Ward.find({ isActive: true }).sort({ name: 1 });
-    res.json({ success: true, data: wards, total: wards.length });
+    const { hospitalId } = req.query;
+    const q = { isActive: true };
+    if (hospitalId) q.hospitalId = hospitalId;
+    else if (req.user?.hospitalId) q.hospitalId = req.user.hospitalId;
+    const wards = await Ward.find(q);
+    res.json({ success: true, data: wards });
   } catch (err) { next(err); }
 };
 
-exports.getWard = async (req, res, next) => {
+exports.create = async (req, res, next) => {
   try {
-    const ward = await Ward.findById(req.params.id);
-    if (!ward || !ward.isActive) return res.status(404).json({ success: false, error: 'Ward not found.' });
+    const ward = await Ward.create({ ...req.body, hospitalId: req.user.hospitalId || req.body.hospitalId });
+    res.status(201).json({ success: true, data: ward });
+  } catch (err) { next(err); }
+};
+
+exports.update = async (req, res, next) => {
+  try {
+    const ward = await Ward.findByIdAndUpdate(req.params.id, req.body, { new:true });
+    if (!ward) return res.status(404).json({ success: false, error: 'Ward not found.' });
+    broadcast('WARD_UPDATE', ward);
     res.json({ success: true, data: ward });
   } catch (err) { next(err); }
 };
 
-exports.createWard = async (req, res, next) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg });
-    const ward = await Ward.create(req.body);
-    res.status(201).json({ success: true, message: 'Ward created.', data: ward });
-  } catch (err) { next(err); }
-};
-
-exports.updateWard = async (req, res, next) => {
-  try {
-    const ward = await Ward.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
-    if (!ward) return res.status(404).json({ success: false, error: 'Ward not found.' });
-    broadcast('WARD_UPDATE', ward.toJSON());
-    res.json({ success: true, message: 'Ward updated.', data: ward });
-  } catch (err) { next(err); }
-};
-
-exports.admitPatient = async (req, res, next) => {
+exports.admit = async (req, res, next) => {
   try {
     const ward = await Ward.findById(req.params.id);
-    if (!ward || !ward.isActive) return res.status(404).json({ success: false, error: 'Ward not found.' });
+    if (!ward) return res.status(404).json({ success: false, error: 'Ward not found.' });
     if (ward.occupiedBeds >= ward.totalBeds) return res.status(400).json({ success: false, error: 'Ward is full.' });
     ward.occupiedBeds += 1;
     await ward.save();
-    broadcast('WARD_UPDATE', ward.toJSON());
-    res.json({ success: true, message: 'Patient admitted.', data: ward });
+    broadcast('WARD_UPDATE', ward);
+    res.json({ success: true, data: ward });
   } catch (err) { next(err); }
 };
 
-exports.dischargePatient = async (req, res, next) => {
+exports.discharge = async (req, res, next) => {
   try {
     const ward = await Ward.findById(req.params.id);
-    if (!ward || !ward.isActive) return res.status(404).json({ success: false, error: 'Ward not found.' });
-    if (ward.occupiedBeds <= 0) return res.status(400).json({ success: false, error: 'No occupied beds to discharge from.' });
+    if (!ward) return res.status(404).json({ success: false, error: 'Ward not found.' });
+    if (ward.occupiedBeds <= 0) return res.status(400).json({ success: false, error: 'No patients to discharge.' });
     ward.occupiedBeds -= 1;
     await ward.save();
-    broadcast('WARD_UPDATE', ward.toJSON());
-    res.json({ success: true, message: 'Patient discharged.', data: ward });
-  } catch (err) { next(err); }
-};
-
-exports.getWardsSummary = async (req, res, next) => {
-  try {
-    const wards = await Ward.find({ isActive: true });
-    const totalBeds = wards.reduce((s, w) => s + w.totalBeds, 0);
-    const totalOccupied = wards.reduce((s, w) => s + w.occupiedBeds, 0);
-    res.json({ success: true, data: { totalBeds, totalOccupied, totalAvailable: totalBeds - totalOccupied, wards } });
+    broadcast('WARD_UPDATE', ward);
+    res.json({ success: true, data: ward });
   } catch (err) { next(err); }
 };

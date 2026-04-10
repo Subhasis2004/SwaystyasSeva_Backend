@@ -1,147 +1,87 @@
-const { validationResult } = require('express-validator');
 const Appointment = require('../models/Appointment');
 const Doctor = require('../models/Doctor');
-const Patient = require('../models/Patient');
-const { notifyAppointmentCreated, notifyAppointmentStatus } = require('../services/notificationService');
+const MedicalHistory = require('../models/MedicalHistory');
+const { broadcast, broadcastToPatient } = require('../config/websocket');
 
-exports.getAppointments = async (req, res, next) => {
+exports.getAll = async (req, res, next) => {
   try {
-    const { status, date, doctorId, page = 1, limit = 50 } = req.query;
-    const query = { isActive: true };
-
-    if (req.user.role === 'patient') query.patientId = req.user.patientId;
-    if (status) query.status = status;
-    if (doctorId) query.doctorId = doctorId;
-    if (date) {
-      const d = new Date(date);
-      const next = new Date(d); next.setDate(next.getDate() + 1);
-      query.date = { $gte: d, $lt: next };
+    const { status, date, limit = 100 } = req.query;
+    const q = {};
+    if (req.user.role === 'patient') q.patientId = req.user.patientId;
+    if (req.user.role === 'doctor') {
+      const Doctor = require('../models/Doctor');
+      const doc = await Doctor.findOne({ userId: req.user._id });
+      if (doc) q.doctorId = doc._id;
     }
-
-    const total = await Appointment.countDocuments(query);
-    const appointments = await Appointment.find(query)
-      .populate('doctorId', 'name specialization available initials')
-      .sort({ date: -1 })
-      .skip((page - 1) * limit)
-      .limit(parseInt(limit));
-
-    res.json({ success: true, data: appointments, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+    if (req.user.role === 'hospital_admin') q.hospitalId = req.user.hospitalId;
+    if (status) q.status = status;
+    if (date) { const d = new Date(date); const next = new Date(d); next.setDate(d.getDate()+1); q.date = { $gte:d, $lt:next }; }
+    const appts = await Appointment.find(q).sort({ date: -1 }).limit(parseInt(limit));
+    res.json({ success: true, data: appts, total: appts.length });
   } catch (err) { next(err); }
 };
 
-exports.getAppointment = async (req, res, next) => {
+exports.create = async (req, res, next) => {
   try {
-    const appt = await Appointment.findById(req.params.id).populate('doctorId', 'name specialization initials');
-    if (!appt || !appt.isActive) return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    if (req.user.role === 'patient' && appt.patientId !== req.user.patientId) {
-      return res.status(403).json({ success: false, error: 'Access denied.' });
-    }
+    const { doctorId, date, timeSlot, visitType, hospitalId, hospitalName, notes } = req.body;
+    if (!doctorId || !date || !timeSlot) return res.status(400).json({ success: false, error: 'doctorId, date and timeSlot required.' });
+    const doc = await Doctor.findById(doctorId);
+    if (!doc) return res.status(404).json({ success: false, error: 'Doctor not found.' });
+    const appt = await Appointment.create({
+      patientId: req.user.patientId, patientName: req.user.name,
+      patientUserId: req.user._id, doctorId, doctorName: doc.name,
+      hospitalId: hospitalId || doc.hospitalId, hospitalName: hospitalName || '',
+      departmentName: doc.departmentName, date: new Date(date),
+      timeSlot, visitType: visitType || 'new_consultation',
+      status: 'pending', notes, consultationFee: doc.consultationFee,
+    });
+    broadcast('NEW_APPOINTMENT', { appointment: appt });
+    res.status(201).json({ success: true, data: appt });
+  } catch (err) { next(err); }
+};
+
+exports.approve = async (req, res, next) => {
+  try {
+    const appt = await Appointment.findByIdAndUpdate(req.params.id, { status:'confirmed' }, { new:true });
+    if (!appt) return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    broadcastToPatient(appt.patientId, 'APPT_STATUS', { appointmentId: appt._id, status:'confirmed', doctorName: appt.doctorName, date: appt.date, timeSlot: appt.timeSlot });
     res.json({ success: true, data: appt });
   } catch (err) { next(err); }
 };
 
-exports.createAppointment = async (req, res, next) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg });
-
-    const { doctorId, date, timeSlot, notes } = req.body;
-    const doctor = await Doctor.findById(doctorId);
-    if (!doctor || !doctor.isActive) return res.status(404).json({ success: false, error: 'Doctor not found.' });
-    if (!doctor.available) return res.status(400).json({ success: false, error: 'Doctor is currently unavailable.' });
-    if (!doctor.availableSlots.includes(timeSlot)) {
-      return res.status(400).json({ success: false, error: `Time slot "${timeSlot}" is not available for this doctor.` });
-    }
-
-    const patientId = req.user.patientId;
-    const patient = await Patient.findOne({ patientId });
-    const patientName = patient ? patient.name : req.user.name;
-
-    const appt = await Appointment.create({
-      patientId,
-      patientRef: patient ? patient._id : undefined,
-      patientName,
-      doctorId,
-      doctorName: doctor.name,
-      date: new Date(date),
-      timeSlot,
-      type: doctor.specialization,
-      notes: notes || '',
-      status: 'pending',
-      createdBy: req.user._id,
-    });
-
-    notifyAppointmentCreated({
-      _id: appt._id,
-      patientName: appt.patientName,
-      patientId: appt.patientId,
-      doctorName: appt.doctorName,
-      date: appt.date,
-      timeSlot: appt.timeSlot,
-      status: appt.status,
-    });
-
-    res.status(201).json({ success: true, message: 'Appointment booked successfully.', data: appt });
-  } catch (err) { next(err); }
-};
-
-exports.approveAppointment = async (req, res, next) => {
-  try {
-    const appt = await Appointment.findById(req.params.id);
-    if (!appt || !appt.isActive) return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    if (appt.status !== 'pending') return res.status(400).json({ success: false, error: `Cannot approve an appointment with status "${appt.status}".` });
-
-    appt.status = 'confirmed';
-    await appt.save();
-
-    // Mark slot as booked on Doctor
-    await Doctor.findByIdAndUpdate(appt.doctorId, {
-      $push: { bookedSlots: { date: appt.date, time: appt.timeSlot, patientId: appt.patientId, appointmentId: appt._id } },
-    });
-
-    notifyAppointmentStatus({ _id: appt._id, patientId: appt.patientId, status: 'confirmed', doctorName: appt.doctorName, date: appt.date, timeSlot: appt.timeSlot });
-    res.json({ success: true, message: 'Appointment confirmed.', data: appt });
-  } catch (err) { next(err); }
-};
-
-exports.rejectAppointment = async (req, res, next) => {
+exports.reject = async (req, res, next) => {
   try {
     const { reason } = req.body;
-    const appt = await Appointment.findById(req.params.id);
-    if (!appt || !appt.isActive) return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    if (appt.status === 'completed') return res.status(400).json({ success: false, error: 'Cannot cancel a completed appointment.' });
-
-    appt.status = 'cancelled';
-    appt.rejectionReason = reason || '';
-    await appt.save();
-
-    // Free slot on Doctor
-    await Doctor.findByIdAndUpdate(appt.doctorId, {
-      $pull: { bookedSlots: { appointmentId: appt._id } },
-    });
-
-    notifyAppointmentStatus({ _id: appt._id, patientId: appt.patientId, status: 'cancelled', doctorName: appt.doctorName, date: appt.date, timeSlot: appt.timeSlot });
-    res.json({ success: true, message: 'Appointment cancelled.', data: appt });
+    const appt = await Appointment.findByIdAndUpdate(req.params.id, { status:'cancelled', cancellationReason: reason }, { new:true });
+    if (!appt) return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    broadcastToPatient(appt.patientId, 'APPT_STATUS', { appointmentId: appt._id, status:'cancelled', doctorName: appt.doctorName });
+    res.json({ success: true, data: appt });
   } catch (err) { next(err); }
 };
 
-exports.completeAppointment = async (req, res, next) => {
+exports.complete = async (req, res, next) => {
   try {
-    const appt = await Appointment.findByIdAndUpdate(req.params.id, { status: 'completed' }, { new: true });
+    const { prescription, diagnosis, followUpDate, notes } = req.body;
+    const appt = await Appointment.findByIdAndUpdate(req.params.id, { status:'completed', prescription, diagnosis, followUpDate, notes }, { new:true });
     if (!appt) return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    res.json({ success: true, message: 'Appointment marked as completed.', data: appt });
-  } catch (err) { next(err); }
-};
-
-exports.deleteAppointment = async (req, res, next) => {
-  try {
-    const appt = await Appointment.findById(req.params.id);
-    if (!appt) return res.status(404).json({ success: false, error: 'Appointment not found.' });
-    if (req.user.role === 'patient' && appt.patientId !== req.user.patientId) {
-      return res.status(403).json({ success: false, error: 'Access denied.' });
+    // Create history entry
+    if (diagnosis) {
+      await MedicalHistory.create({
+        patientId: appt.patientId, date: appt.date, diagnosis,
+        doctorId: appt.doctorId, doctorName: appt.doctorName,
+        hospitalId: appt.hospitalId, hospitalName: appt.hospitalName,
+        prescription, notes, appointmentId: appt._id,
+      });
     }
-    appt.isActive = false;
-    await appt.save();
-    res.json({ success: true, message: 'Appointment deleted.' });
+    broadcastToPatient(appt.patientId, 'APPT_STATUS', { appointmentId: appt._id, status:'completed', doctorName: appt.doctorName, prescription });
+    res.json({ success: true, data: appt });
+  } catch (err) { next(err); }
+};
+
+exports.getById = async (req, res, next) => {
+  try {
+    const appt = await Appointment.findById(req.params.id);
+    if (!appt) return res.status(404).json({ success: false, error: 'Not found.' });
+    res.json({ success: true, data: appt });
   } catch (err) { next(err); }
 };

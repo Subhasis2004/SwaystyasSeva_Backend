@@ -1,21 +1,12 @@
-const router = require('express').Router();
-const { body } = require('express-validator');
-const protect = require('../middleware/auth');
-const { requireAdmin } = require('../middleware/role');
-const wardController = require('../controllers/wardController');
+const express = require('express');
+const r = express.Router();
+const c = require('../controllers/wardController');
+const { protect } = require('../middleware/auth');
+const { requireHospitalAdmin } = require('../middleware/role');
 
-router.get('/', protect, wardController.getWards);
-router.get('/summary', protect, wardController.getWardsSummary);
-router.get('/:id', protect, wardController.getWard);
-
-router.post('/', protect, requireAdmin, [
-  body('name').notEmpty().withMessage('Ward name is required.'),
-  body('type').isIn(['icu', 'general', 'emergency', 'pediatrics', 'maternity', 'other']).withMessage('Invalid ward type.'),
-  body('totalBeds').isInt({ min: 1 }).withMessage('Total beds must be a positive integer.'),
-], wardController.createWard);
-
-router.patch('/:id', protect, requireAdmin, wardController.updateWard);
-router.patch('/:id/admit', protect, requireAdmin, wardController.admitPatient);
-router.patch('/:id/discharge', protect, requireAdmin, wardController.dischargePatient);
-
-module.exports = router;
+r.get('/', protect, c.getAll);
+r.post('/', protect, requireHospitalAdmin, c.create);
+r.patch('/:id', protect, requireHospitalAdmin, c.update);
+r.patch('/:id/admit', protect, requireHospitalAdmin, c.admit);
+r.patch('/:id/discharge', protect, requireHospitalAdmin, c.discharge);
+module.exports = r;

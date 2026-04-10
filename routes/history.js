@@ -1,18 +1,11 @@
-const router = require('express').Router();
-const { body } = require('express-validator');
-const protect = require('../middleware/auth');
-const { requireAdmin, requireOwnerOrAdmin } = require('../middleware/role');
-const historyController = require('../controllers/historyController');
+const express = require('express');
+const r = express.Router();
+const c = require('../controllers/historyController');
+const { protect } = require('../middleware/auth');
+const { requireHospitalAdmin, requireDoctor } = require('../middleware/role');
 
-router.get('/:patientId', protect, requireOwnerOrAdmin('patientId'), historyController.getHistory);
-router.get('/entry/:id', protect, historyController.getHistoryEntry);
-
-router.post('/:patientId', protect, requireAdmin, [
-  body('date').isISO8601().withMessage('Valid date required.'),
-  body('diagnosis').notEmpty().withMessage('Diagnosis is required.'),
-], historyController.createHistoryEntry);
-
-router.patch('/entry/:id', protect, requireAdmin, historyController.updateHistoryEntry);
-router.delete('/entry/:id', protect, requireAdmin, historyController.deleteHistoryEntry);
-
-module.exports = router;
+r.get('/:patientId', protect, c.getHistory);
+r.post('/:patientId', protect, requireDoctor, c.createEntry);
+r.patch('/entry/:id', protect, requireDoctor, c.updateEntry);
+r.delete('/entry/:id', protect, requireHospitalAdmin, c.deleteEntry);
+module.exports = r;

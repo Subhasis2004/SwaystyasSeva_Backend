@@ -1,39 +1,21 @@
 const mongoose = require('mongoose');
 
-const wardSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: [true, 'Ward name is required'], unique: true, trim: true },
-    type: {
-      type: String,
-      enum: ['icu', 'general', 'emergency', 'pediatrics', 'maternity', 'other'],
-      required: true,
-    },
-    totalBeds: { type: Number, required: true, min: 1 },
-    occupiedBeds: { type: Number, default: 0, min: 0 },
-    cleanliness: {
-      type: String,
-      enum: ['Good', 'Moderate', 'Critical'],
-      default: 'Good',
-    },
-    color: { type: String, default: '#2563eb' },
-    isActive: { type: Boolean, default: true },
-  },
-  {
-    timestamps: true,
-    toJSON: { virtuals: true },
-    toObject: { virtuals: true },
-  }
-);
+const WardSchema = new mongoose.Schema({
+  name:         { type: String, required: true },
+  type:         { type: String, enum: ['icu','general','emergency','pediatrics','maternity','surgery','oncology'], default: 'general' },
+  hospitalId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Hospital', required: true },
+  totalBeds:    { type: Number, required: true },
+  occupiedBeds: { type: Number, default: 0 },
+  cleanliness:  { type: String, enum: ['Good','Moderate','Critical'], default: 'Good' },
+  color:        { type: String, default: '#2563eb' },
+  isActive:     { type: Boolean, default: true },
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
-wardSchema.virtual('availableBeds').get(function () {
-  return Math.max(0, this.totalBeds - this.occupiedBeds);
+WardSchema.virtual('availableBeds').get(function() {
+  return this.totalBeds - this.occupiedBeds;
+});
+WardSchema.virtual('occupancyPct').get(function() {
+  return this.totalBeds > 0 ? Math.round(this.occupiedBeds / this.totalBeds * 100) : 0;
 });
 
-wardSchema.virtual('occupancyPercentage').get(function () {
-  if (this.totalBeds === 0) return 0;
-  return Math.round((this.occupiedBeds / this.totalBeds) * 100);
-});
-
-wardSchema.index({ type: 1 });
-
-module.exports = mongoose.model('Ward', wardSchema);
+module.exports = mongoose.model('Ward', WardSchema);
